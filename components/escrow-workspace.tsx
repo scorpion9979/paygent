@@ -743,7 +743,6 @@ function ClientOverview({
         />
       )}
 
-      <RecordingLink recordingUrl={recordingUrl} stage={stage} />
       <DetailsGrid stage={stage} />
 
       <h3 className="mb-1.5 mt-6 text-[13px] font-medium">Brief</h3>
@@ -843,7 +842,6 @@ function FreelancerOverview({
           title="Revision needed"
           tone="danger"
         />
-        <RecordingLink recordingUrl={recordingUrl} stage={stage} />
         <button
           className="mt-4 inline-flex h-8 items-center rounded-md bg-accent px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-accent-hover"
           onClick={onOpenResubmission}
@@ -894,7 +892,6 @@ function FreelancerOverview({
         title={`${CONTRACT.amount} landed in your account`}
         tone="ok"
       />
-      <RecordingLink recordingUrl={recordingUrl} stage={stage} />
       <DetailsGrid stage={stage} />
     </div>
   );
@@ -922,30 +919,6 @@ function ErrorNotice({ message }: { message: string | null }) {
     <div className="mt-3 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-[13px] text-danger" role="alert">
       {message}
     </div>
-  );
-}
-
-function RecordingLink({
-  recordingUrl,
-  stage,
-}: {
-  recordingUrl: string | null;
-  stage: Stage;
-}) {
-  if (!recordingUrl || (stage !== "rejected" && stage !== "resubmitting" && stage !== "paid")) {
-    return null;
-  }
-
-  return (
-    <a
-      className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-accent hover:text-accent-hover"
-      href={recordingUrl}
-      rel="noreferrer"
-      target="_blank"
-    >
-      View review recording
-      <ExternalLink aria-hidden="true" className="size-3" />
-    </a>
   );
 }
 
