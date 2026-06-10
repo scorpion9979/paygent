@@ -4,14 +4,20 @@ import { useEffect, useState } from "react";
 import {
   Banknote,
   Check,
+  ExternalLink,
   FileText,
   Inbox,
   Loader2,
-  Paperclip,
   RotateCcw,
   ShieldCheck,
   X,
 } from "lucide-react";
+
+import type {
+  IntegrationHealth,
+  PaygentJob,
+  PaygentReviewResult,
+} from "@/lib/types";
 
 type Role = "client" | "freelancer";
 
@@ -19,10 +25,9 @@ type Stage =
   | "not_funded"
   | "funded"
   | "hired"
-  | "reviewing_1"
+  | "reviewing"
   | "rejected"
   | "resubmitting"
-  | "reviewing_2"
   | "paid";
 
 type Tab = "overview" | "activity" | "files" | "decisions";
@@ -36,8 +41,13 @@ type DecisionEntry = {
   time: string;
   verdict: "Revision requested" | "Approved";
   summary: string;
+  notes: string | null;
+  ralioReply: string | null;
+  recordingUrl: string;
   criteriaMet: string;
 };
+
+type EvidenceFile = { id: number; label: string; src: string };
 
 const CONTRACT = {
   title: "Design a lead magnet for Demi",
@@ -48,7 +58,7 @@ const CONTRACT = {
   paymentModel: "Fixed price",
   brandReference: "withdemi.com",
   brief:
-    "Maya Chen will design a downloadable lead magnet for Demi — a founder-facing asset that captures emails on withdemi.com. The final design must reuse Demi's existing UI system. Escrow releases automatically once Paygent verifies the success criteria.",
+    "Maya Chen will design a lead magnet for Demi — a founder-facing asset that converts visitors on withdemi.com. The final design must reuse Demi's existing UI system. Escrow releases automatically once Paygent verifies the success criteria.",
 };
 
 const CRITERIA = [
@@ -58,6 +68,13 @@ const CRITERIA = [
   "Email capture CTA is production-ready",
 ];
 
+const CRITERIA_KEYWORDS: string[][] = [
+  ["lead magnet", "downloadable", "download", "asset", "magnet"],
+  ["demi ui", "brand", "visual", "design", "style", "match"],
+  ["founder", "pain", "offer", "headline", "copy"],
+  ["email", "capture", "cta", "form", "conversion", "sign-up"],
+];
+
 const REVIEW_CHECKS = [
   "Locating the lead magnet asset",
   "Checking fit against the existing Demi UI",
@@ -65,10 +82,33 @@ const REVIEW_CHECKS = [
   "Validating the email capture CTA",
 ];
 
-const FAILURE_REASON = "No lead magnet found in the submission.";
+const CHECK_STEP_MS = 7000;
 
-const REVIEW_MS = 5200;
-const CHECK_STEP_MS = 1150;
+const LIVE_JOB_BASE = {
+  id: "job_demi_lead_magnet",
+  title: "Design a lead magnet for Demi",
+  buyer: "Demi",
+  freelancer: "Maya Chen",
+  amount: 1,
+  currency: "GBP",
+  ralioAgentId: "5ed9c138-b3dd-44bc-87fd-49b9790f80e3",
+  targetUrl: "https://withdemi.com",
+  sourceAccountLabel: "/v0/bank/accounts/ralio-49a110af-001",
+  destinationAccountLabel: "/v0/bank/accounts/ralio-49a110af-002",
+  status: "ready_for_review",
+} satisfies Omit<PaygentJob, "fulfillmentCriteria">;
+
+const FIRST_SUBMISSION_JOB: PaygentJob = {
+  ...LIVE_JOB_BASE,
+  fulfillmentCriteria:
+    "The deliverable is a downloadable founder-facing lead magnet for Demi: a distinct guide, checklist, or report offered behind an email capture form on the review target. Verify on the page: (1) a distinct downloadable lead magnet asset exists with its own headline and description; (2) the lead magnet matches Demi's existing UI (typography, color, components); (3) its copy states a clear founder pain and offer; (4) an email capture form gates the download and is production-ready. A booking link, consultation CTA, or open assessment tool does not count as the downloadable lead magnet. List each absent requirement under missingRequirements, naming the lead magnet explicitly if it is not found.",
+};
+
+const REVISION_JOB: PaygentJob = {
+  ...LIVE_JOB_BASE,
+  fulfillmentCriteria:
+    "Maya Chen's revised lead magnet for Demi has been delivered as the free Workflow Fit Check — a self-guided assessment reachable from the homepage via the 'Check my workflow fit' call to action. Verify on the review target: (1) the Workflow Fit Check entry point exists and opens as the lead magnet; (2) the page matches Demi's existing UI (typography, color, components); (3) the copy states a clear operational pain and offer for company leaders; (4) the primary conversion call to action ('Book a call' or 'Check my workflow fit') is production-ready and functional. The site is Demi's own brand reference and should be judged against modern B2B SaaS design standards. The page must load on the public domain with no placeholder copy.",
+};
 
 function timeNow() {
   return new Date().toLocaleTimeString("en-US", {
@@ -77,16 +117,91 @@ function timeNow() {
   });
 }
 
+function failedCriteria(result: PaygentReviewResult): boolean[] {
+  if (result.decision.status === "approved") {
+    return CRITERIA.map(() => false);
+  }
+
+  const blockers = [
+    ...result.evidence.missingRequirements,
+    ...result.evidence.brokenInteractions,
+    result.decision.revisionNotes,
+    result.decision.summary,
+  ]
+    .join(" ")
+    .toLowerCase();
+  const failed = CRITERIA_KEYWORDS.map((keywords) =>
+    keywords.some((keyword) => blockers.includes(keyword)),
+  );
+
+  if (!failed.some(Boolean)) {
+    failed[0] = true;
+  }
+
+  return failed;
+}
+
 export function EscrowWorkspace() {
   const [role, setRole] = useState<Role>("client");
   const [stage, setStage] = useState<Stage>("not_funded");
   const [tab, setTab] = useState<Tab>("overview");
   const [checkIndex, setCheckIndex] = useState(0);
+  const [submissionCount, setSubmissionCount] = useState(0);
   const [completionNote, setCompletionNote] = useState("");
   const [revisionNote, setRevisionNote] = useState("");
+  const [review, setReview] = useState<PaygentReviewResult | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [health, setHealth] = useState<IntegrationHealth | null>(null);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [decisions, setDecisions] = useState<DecisionEntry[]>([]);
-  const [files, setFiles] = useState<string[]>([]);
+  const [files, setFiles] = useState<EvidenceFile[]>([]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadHealth() {
+      try {
+        const response = await fetch("/api/config", { cache: "no-store" });
+        const config = (await response.json()) as IntegrationHealth;
+
+        if (active) {
+          setHealth(config);
+        }
+      } catch {
+        if (active) {
+          setHealth({
+            anchorConfigured: false,
+            ralioConfigured: false,
+            missing: ["Unable to read /api/config"],
+          });
+        }
+      }
+    }
+
+    void loadHealth();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (stage !== "reviewing") {
+      return;
+    }
+
+    const ticker = setInterval(
+      () =>
+        setCheckIndex((index) =>
+          Math.min(index + 1, REVIEW_CHECKS.length - 1),
+        ),
+      CHECK_STEP_MS,
+    );
+
+    return () => {
+      clearInterval(ticker);
+    };
+  }, [stage]);
 
   function log(text: string) {
     setActivity((entries) => [
@@ -95,69 +210,100 @@ export function EscrowWorkspace() {
     ]);
   }
 
-  useEffect(() => {
-    if (stage !== "reviewing_1" && stage !== "reviewing_2") {
-      return;
-    }
+  async function runLiveReview(job: PaygentJob, attempt: number) {
+    setReviewError(null);
+    setCheckIndex(0);
+    setStage("reviewing");
 
-    const ticker = setInterval(
-      () => setCheckIndex((index) => Math.min(index + 1, REVIEW_CHECKS.length)),
-      CHECK_STEP_MS,
-    );
-    const settle = setTimeout(() => {
-      if (stage === "reviewing_1") {
-        setDecisions((entries) => [
-          {
-            id: Date.now(),
-            time: timeNow(),
-            verdict: "Revision requested",
-            summary: FAILURE_REASON,
-            criteriaMet: "3/4 criteria met",
-          },
-          ...entries,
-        ]);
-        setActivity((entries) => [
-          {
-            id: Date.now() + entries.length,
-            time: timeNow(),
-            text: "Paygent requested a revision — no lead magnet found",
-          },
-          ...entries,
-        ]);
-        setStage("rejected");
-      } else {
-        setDecisions((entries) => [
-          {
-            id: Date.now(),
-            time: timeNow(),
-            verdict: "Approved",
-            summary: `All success criteria met. ${CONTRACT.amount} released to ${CONTRACT.freelancer}.`,
-            criteriaMet: "4/4 criteria met",
-          },
-          ...entries,
-        ]);
-        setActivity((entries) => [
-          {
-            id: Date.now() + entries.length + 1,
-            time: timeNow(),
-            text: `${CONTRACT.amount} released to ${CONTRACT.freelancer} via Ralio`,
-          },
-          {
-            id: Date.now() + entries.length,
-            time: timeNow(),
-            text: "Paygent approved the work — all success criteria met",
-          },
-          ...entries,
-        ]);
-        setStage("paid");
+    try {
+      const response = await fetch("/api/review", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job }),
+      });
+      const payload = (await response.json()) as
+        | { ok: true; result: PaygentReviewResult }
+        | { ok: false; error: string; health?: IntegrationHealth };
+
+      if (!payload.ok) {
+        if (payload.health) {
+          setHealth(payload.health);
+        }
+        throw new Error(payload.error);
       }
-    }, REVIEW_MS);
 
-    return () => {
-      clearInterval(ticker);
-      clearTimeout(settle);
-    };
-  }, [stage]);
+      applyResult(payload.result, attempt);
+    } catch (caught) {
+      setReviewError(
+        caught instanceof Error ? caught.message : "Live review failed.",
+      );
+      setStage(attempt === 1 ? "hired" : "resubmitting");
+    }
+  }
+
+  function applyResult(result: PaygentReviewResult, attempt: number) {
+    const approved = result.decision.status === "approved";
+    const failed = failedCriteria(result);
+    const metCount = failed.filter((value) => !value).length;
+    const time = timeNow();
+
+    setReview(result);
+    setFiles((current) => [
+      ...current,
+      {
+        id: Date.now(),
+        label: `Desktop capture — review #${attempt}`,
+        src: result.evidence.desktopScreenshot,
+      },
+      {
+        id: Date.now() + 1,
+        label: `Mobile capture — review #${attempt}`,
+        src: result.evidence.mobileScreenshot,
+      },
+    ]);
+    setDecisions((entries) => [
+      {
+        id: Date.now(),
+        time,
+        verdict: approved ? "Approved" : "Revision requested",
+        summary: result.decision.summary,
+        notes: result.decision.revisionNotes || null,
+        ralioReply: result.ralio?.reply ?? null,
+        recordingUrl: result.evidence.anchorRecordingUrl,
+        criteriaMet: `${metCount}/4 criteria met`,
+      },
+      ...entries,
+    ]);
+
+    if (approved) {
+      setActivity((entries) => [
+        {
+          id: Date.now() + entries.length + 1,
+          time,
+          text: `Escrow released to ${CONTRACT.freelancer} via Ralio`,
+        },
+        {
+          id: Date.now() + entries.length,
+          time,
+          text: "Paygent approved the work — all success criteria met",
+        },
+        ...entries,
+      ]);
+      setStage("paid");
+    } else {
+      setActivity((entries) => [
+        {
+          id: Date.now() + entries.length,
+          time,
+          text: `Paygent requested a revision — ${
+            result.evidence.missingRequirements[0] ?? "criteria unmet"
+          }`,
+        },
+        ...entries,
+      ]);
+      setStage("rejected");
+    }
+  }
 
   function fundEscrow() {
     log(`${CONTRACT.client} funded escrow · ${CONTRACT.amount}`);
@@ -175,23 +321,25 @@ export function EscrowWorkspace() {
         completionNote.trim() ? ` — “${completionNote.trim()}”` : ""
       }`,
     );
-    setCheckIndex(0);
-    setStage("reviewing_1");
+    setSubmissionCount(1);
+    void runLiveReview(FIRST_SUBMISSION_JOB, 1);
   }
 
   function openResubmission() {
+    setReviewError(null);
     setStage("resubmitting");
   }
 
   function resubmitWork() {
-    setFiles((current) => [...current, "Lead magnet — final asset"]);
     log(
       `${CONTRACT.freelancer} submitted a revision${
         revisionNote.trim() ? ` — “${revisionNote.trim()}”` : ""
       }`,
     );
-    setCheckIndex(0);
-    setStage("reviewing_2");
+    const attempt = submissionCount + 1;
+
+    setSubmissionCount(attempt);
+    void runLiveReview(REVISION_JOB, attempt);
   }
 
   function reset() {
@@ -199,25 +347,24 @@ export function EscrowWorkspace() {
     setStage("not_funded");
     setTab("overview");
     setCheckIndex(0);
+    setSubmissionCount(0);
     setCompletionNote("");
     setRevisionNote("");
+    setReview(null);
+    setReviewError(null);
     setActivity([]);
     setDecisions([]);
     setFiles([]);
   }
 
+  const failed = review ? failedCriteria(review) : CRITERIA.map(() => false);
+
   function criterionState(index: number): CriterionState {
-    if (stage === "reviewing_1") {
-      if (index < checkIndex) {
-        return index === 0 ? "failed" : "passed";
-      }
+    if (stage === "reviewing") {
       return index === checkIndex ? "evaluating" : "pending";
     }
     if (stage === "rejected" || stage === "resubmitting") {
-      return index === 0 ? "failed" : "passed";
-    }
-    if (stage === "reviewing_2") {
-      return index === 0 ? "evaluating" : "passed";
+      return failed[index] ? "failed" : "passed";
     }
     if (stage === "paid") {
       return "passed";
@@ -227,7 +374,10 @@ export function EscrowWorkspace() {
 
   const criteriaStates = CRITERIA.map((_, index) => criterionState(index));
   const metCount = criteriaStates.filter((state) => state === "passed").length;
-  const isReviewing = stage === "reviewing_1" || stage === "reviewing_2";
+  const failureSummary = review
+    ? review.decision.revisionNotes || review.decision.summary
+    : "";
+  const leadMagnetMissing = failed[0];
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -244,22 +394,26 @@ export function EscrowWorkspace() {
             {tab === "overview" ? (
               role === "client" ? (
                 <ClientOverview
-                  isReviewing={isReviewing}
                   checkIndex={checkIndex}
+                  failureSummary={failureSummary}
                   onFund={fundEscrow}
                   onHire={hireMaya}
+                  recordingUrl={review?.evidence.anchorRecordingUrl ?? null}
                   stage={stage}
                 />
               ) : (
                 <FreelancerOverview
                   checkIndex={checkIndex}
                   completionNote={completionNote}
-                  isReviewing={isReviewing}
+                  failureSummary={failureSummary}
+                  health={health}
                   onCompletionNoteChange={setCompletionNote}
                   onOpenResubmission={openResubmission}
                   onResubmit={resubmitWork}
                   onRevisionNoteChange={setRevisionNote}
                   onSubmit={submitWork}
+                  recordingUrl={review?.evidence.anchorRecordingUrl ?? null}
+                  reviewError={reviewError}
                   revisionNote={revisionNote}
                   stage={stage}
                 />
@@ -276,6 +430,7 @@ export function EscrowWorkspace() {
 
         <Inspector
           criteriaStates={criteriaStates}
+          leadMagnetMissing={leadMagnetMissing}
           metCount={metCount}
           stage={stage}
         />
@@ -448,11 +603,7 @@ function StageBadge({ stage }: { stage: Stage }) {
       label: "Awaiting submission",
       className: "bg-accent-soft text-accent ring-accent-line",
     },
-    reviewing_1: {
-      label: "In review",
-      className: "bg-warn-soft text-warn ring-line",
-    },
-    reviewing_2: {
+    reviewing: {
       label: "In review",
       className: "bg-warn-soft text-warn ring-line",
     },
@@ -474,9 +625,7 @@ function StageBadge({ stage }: { stage: Stage }) {
       <span
         aria-hidden="true"
         className={`size-1.5 rounded-full bg-current ${
-          stage === "reviewing_1" || stage === "reviewing_2"
-            ? "animate-dot-pulse"
-            : ""
+          stage === "reviewing" ? "animate-dot-pulse" : ""
         }`}
       />
       {badge.label}
@@ -489,10 +638,9 @@ function ProgressRow({ stage }: { stage: Stage }) {
     not_funded: 0,
     funded: 1,
     hired: 2,
-    reviewing_1: 3,
+    reviewing: 3,
     rejected: 3,
     resubmitting: 3,
-    reviewing_2: 3,
     paid: 5,
   }[stage];
 
@@ -545,15 +693,17 @@ function ProgressRow({ stage }: { stage: Stage }) {
 
 function ClientOverview({
   checkIndex,
-  isReviewing,
+  failureSummary,
   onFund,
   onHire,
+  recordingUrl,
   stage,
 }: {
   checkIndex: number;
-  isReviewing: boolean;
+  failureSummary: string;
   onFund: () => void;
   onHire: () => void;
+  recordingUrl: string | null;
   stage: Stage;
 }) {
   return (
@@ -577,11 +727,11 @@ function ClientOverview({
           detail="You'll be notified when she submits. Paygent reviews every submission against the success criteria before any funds move."
           title={`Waiting for ${CONTRACT.freelancer} to submit work`}
         />
-      ) : isReviewing ? (
+      ) : stage === "reviewing" ? (
         <ReviewProgress checkIndex={checkIndex} />
       ) : stage === "rejected" || stage === "resubmitting" ? (
         <StatusCard
-          detail={`${FAILURE_REASON} Escrow stays held until a revision passes review. No action is needed from you.`}
+          detail={`${failureSummary} Escrow stays held until a revision passes review. No action is needed from you.`}
           title="Paygent requested a revision"
           tone="danger"
         />
@@ -593,6 +743,7 @@ function ClientOverview({
         />
       )}
 
+      <RecordingLink recordingUrl={recordingUrl} stage={stage} />
       <DetailsGrid stage={stage} />
 
       <h3 className="mb-1.5 mt-6 text-[13px] font-medium">Brief</h3>
@@ -604,24 +755,30 @@ function ClientOverview({
 function FreelancerOverview({
   checkIndex,
   completionNote,
-  isReviewing,
+  failureSummary,
+  health,
   onCompletionNoteChange,
   onOpenResubmission,
   onResubmit,
   onRevisionNoteChange,
   onSubmit,
+  recordingUrl,
+  reviewError,
   revisionNote,
   stage,
 }: {
   checkIndex: number;
   completionNote: string;
-  isReviewing: boolean;
+  failureSummary: string;
+  health: IntegrationHealth | null;
   onCompletionNoteChange: (value: string) => void;
   onOpenResubmission: () => void;
   onResubmit: () => void;
   onRevisionNoteChange: (value: string) => void;
   onSubmit: () => void;
-  revisionNote: string;
+  recordingUrl: string | null;
+  reviewError: string | null;
+  revisionNote: string | null;
   stage: Stage;
 }) {
   if (stage === "not_funded" || stage === "funded") {
@@ -646,6 +803,8 @@ function FreelancerOverview({
           Paygent reviews your submission against the success criteria on the
           right. {CONTRACT.amount} releases automatically when everything passes.
         </p>
+        <HealthNotice health={health} />
+        <ErrorNotice message={reviewError} />
         <label className="mt-4 block">
           <span className="mb-1.5 block text-[13px] font-medium">
             Completion note
@@ -667,7 +826,7 @@ function FreelancerOverview({
     );
   }
 
-  if (isReviewing) {
+  if (stage === "reviewing") {
     return (
       <div className="max-w-2xl">
         <ReviewProgress checkIndex={checkIndex} />
@@ -680,10 +839,11 @@ function FreelancerOverview({
     return (
       <div className="max-w-2xl">
         <StatusCard
-          detail={`${FAILURE_REASON} Attach the final lead magnet asset and resubmit — the remaining criteria already look good.`}
+          detail={`${failureSummary} Address the note and resubmit — Paygent re-checks every criterion.`}
           title="Revision needed"
           tone="danger"
         />
+        <RecordingLink recordingUrl={recordingUrl} stage={stage} />
         <button
           className="mt-4 inline-flex h-8 items-center rounded-md bg-accent px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-accent-hover"
           onClick={onOpenResubmission}
@@ -705,6 +865,7 @@ function FreelancerOverview({
           Address the review note, then resubmit. Paygent re-checks every
           criterion.
         </p>
+        <ErrorNotice message={reviewError} />
         <label className="mt-4 block">
           <span className="mb-1.5 block text-[13px] font-medium">
             Revision note
@@ -712,7 +873,7 @@ function FreelancerOverview({
           <textarea
             className="min-h-[120px] w-full resize-y rounded-md border border-line-strong bg-panel px-3 py-2 text-[13px] leading-relaxed transition-colors placeholder:text-faint hover:border-faint focus:border-accent focus:ring-2 focus:ring-accent/15"
             onChange={(event) => onRevisionNoteChange(event.target.value)}
-            value={revisionNote}
+            value={revisionNote ?? ""}
           />
         </label>
         <button
@@ -729,12 +890,62 @@ function FreelancerOverview({
   return (
     <div className="max-w-2xl">
       <StatusCard
-        detail={`Released by Paygent after every success criterion passed. The payment settled via Ralio.`}
+        detail="Released by Paygent after every success criterion passed. The payment settled via Ralio."
         title={`${CONTRACT.amount} landed in your account`}
         tone="ok"
       />
+      <RecordingLink recordingUrl={recordingUrl} stage={stage} />
       <DetailsGrid stage={stage} />
     </div>
+  );
+}
+
+function HealthNotice({ health }: { health: IntegrationHealth | null }) {
+  if (!health || health.missing.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="mt-3 rounded-md border border-line bg-warn-soft px-3 py-2 text-[13px] text-warn">
+      Live review is not connected. Set {health.missing.join(", ")} in
+      .env.local.
+    </div>
+  );
+}
+
+function ErrorNotice({ message }: { message: string | null }) {
+  if (!message) {
+    return null;
+  }
+
+  return (
+    <div className="mt-3 rounded-md border border-danger-line bg-danger-soft px-3 py-2 text-[13px] text-danger" role="alert">
+      {message}
+    </div>
+  );
+}
+
+function RecordingLink({
+  recordingUrl,
+  stage,
+}: {
+  recordingUrl: string | null;
+  stage: Stage;
+}) {
+  if (!recordingUrl || (stage !== "rejected" && stage !== "resubmitting" && stage !== "paid")) {
+    return null;
+  }
+
+  return (
+    <a
+      className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-accent hover:text-accent-hover"
+      href={recordingUrl}
+      rel="noreferrer"
+      target="_blank"
+    >
+      View review recording
+      <ExternalLink aria-hidden="true" className="size-3" />
+    </a>
   );
 }
 
@@ -817,6 +1028,10 @@ function ReviewProgress({ checkIndex }: { checkIndex: number }) {
           </li>
         ))}
       </ul>
+      <p className="mt-3 text-xs text-faint">
+        Paygent is inspecting the live work in a browser. This usually takes
+        about a minute.
+      </p>
     </div>
   );
 }
@@ -869,23 +1084,24 @@ function ActivityFeed({ entries }: { entries: ActivityEntry[] }) {
   );
 }
 
-function FilesList({ files }: { files: string[] }) {
+function FilesList({ files }: { files: EvidenceFile[] }) {
   if (files.length === 0) {
     return <p className="text-mute">No files yet.</p>;
   }
 
   return (
-    <ul className="max-w-2xl">
+    <ul className="grid max-w-3xl grid-cols-2 gap-4 sm:grid-cols-3">
       {files.map((file) => (
-        <li
-          className="flex items-center gap-2.5 border-b border-line py-2.5 last:border-b-0"
-          key={file}
-        >
-          <Paperclip aria-hidden="true" className="size-3.5 text-faint" />
-          <span className="text-[13px] font-medium">{file}</span>
-          <span className="text-xs text-faint">
-            Attached by {CONTRACT.freelancer}
-          </span>
+        <li key={file.id}>
+          <div className="overflow-hidden rounded-md border border-line bg-canvas">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              alt={file.label}
+              className="aspect-video w-full object-cover object-top"
+              src={file.src}
+            />
+          </div>
+          <p className="mt-1.5 text-xs font-medium text-mute">{file.label}</p>
         </li>
       ))}
     </ul>
@@ -914,6 +1130,24 @@ function DecisionLog({ entries }: { entries: DecisionEntry[] }) {
             </span>
           </div>
           <p className="mt-1 text-[13px] text-mute">{entry.summary}</p>
+          {entry.notes ? (
+            <p className="mt-1 text-[13px] text-danger">{entry.notes}</p>
+          ) : null}
+          {entry.ralioReply ? (
+            <p className="mt-2 rounded-md bg-canvas px-2.5 py-2 text-xs leading-relaxed text-mute">
+              <span className="font-medium text-ink">Ralio:</span>{" "}
+              {entry.ralioReply}
+            </p>
+          ) : null}
+          <a
+            className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:text-accent-hover"
+            href={entry.recordingUrl}
+            rel="noreferrer"
+            target="_blank"
+          >
+            View review recording
+            <ExternalLink aria-hidden="true" className="size-3" />
+          </a>
         </li>
       ))}
     </ul>
@@ -922,10 +1156,12 @@ function DecisionLog({ entries }: { entries: DecisionEntry[] }) {
 
 function Inspector({
   criteriaStates,
+  leadMagnetMissing,
   metCount,
   stage,
 }: {
   criteriaStates: CriterionState[];
+  leadMagnetMissing: boolean;
   metCount: number;
   stage: Stage;
 }) {
@@ -945,24 +1181,19 @@ function Inspector({
       label: "Waiting for submission",
       sub: "Every criterion is checked before funds move.",
     },
-    reviewing_1: {
+    reviewing: {
       dot: "bg-warn animate-dot-pulse",
       label: "Reviewing submission…",
       sub: "Checking fit against the existing Demi UI.",
     },
-    reviewing_2: {
-      dot: "bg-warn animate-dot-pulse",
-      label: "Reviewing revision…",
-      sub: "Re-checking every success criterion.",
-    },
     rejected: {
       dot: "bg-danger",
-      label: "Lead magnet missing.",
+      label: leadMagnetMissing ? "Lead magnet missing." : "Criteria unmet.",
       sub: "Revision requested · escrow held.",
     },
     resubmitting: {
       dot: "bg-danger",
-      label: "Lead magnet missing.",
+      label: leadMagnetMissing ? "Lead magnet missing." : "Criteria unmet.",
       sub: "Revision requested · escrow held.",
     },
     paid: {
