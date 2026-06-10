@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  LockKeyhole,
   Play,
   RefreshCcw,
   ShieldAlert,
@@ -28,11 +29,7 @@ type ReviewWorkbenchProps = {
   job: PaygentJob;
 };
 
-const inputClass =
-  "h-9 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-fg transition-colors placeholder:text-faint hover:border-faint focus:border-mute focus:ring-2 focus:ring-white/10";
-
-export function ReviewWorkbench({ job: initialJob }: ReviewWorkbenchProps) {
-  const [job, setJob] = useState(initialJob);
+export function ReviewWorkbench({ job }: ReviewWorkbenchProps) {
   const [health, setHealth] = useState<IntegrationHealth | null>(null);
   const [result, setResult] = useState<PaygentReviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +66,7 @@ export function ReviewWorkbench({ job: initialJob }: ReviewWorkbenchProps) {
     };
   }, []);
 
-  async function runLiveReview() {
+  async function requestReview() {
     setIsRunning(true);
     setError(null);
     setResult(null);
@@ -111,19 +108,25 @@ export function ReviewWorkbench({ job: initialJob }: ReviewWorkbenchProps) {
   return (
     <section
       aria-label="Paygent review workbench"
-      className="grid grid-cols-1 gap-px border-b border-line bg-line lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.24fr)_minmax(0,0.94fr)]"
+      className="grid grid-cols-1 gap-px bg-line lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.24fr)_minmax(0,0.94fr)]"
     >
       <article className="bg-background p-6">
         <PanelHeading
           eyebrow="Buyer-authored contract"
           icon={<FileText aria-hidden="true" className="size-4 text-mute" />}
-          title="Live job criteria"
+          title="Fulfillment criteria"
         />
-        <JobEditor job={job} onChange={setJob} />
-        <div className="mt-4 rounded-md border border-accent/30 bg-accent/10 p-3.5">
-          <p className="label-mono text-accent-bright">
-            Review target extracted from criteria
+        <div className="rounded-md border border-line bg-surface">
+          <p className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+            <LockKeyhole aria-hidden="true" className="size-3.5 text-faint" />
+            <span className="label-mono">Sealed at funding</span>
           </p>
+          <p className="px-4 py-3.5 text-[13px] leading-relaxed text-mute">
+            {job.fulfillmentCriteria}
+          </p>
+        </div>
+        <div className="mt-4 rounded-md border border-accent/30 bg-accent/10 p-3.5">
+          <p className="label-mono text-accent-bright">Locked review target</p>
           <p className="mt-1.5 break-all font-mono text-[13px] text-fg">
             {reviewRun.targetUrl}
           </p>
@@ -136,7 +139,7 @@ export function ReviewWorkbench({ job: initialJob }: ReviewWorkbenchProps) {
           icon={
             <ClipboardCheck aria-hidden="true" className="size-4 text-mute" />
           }
-          title="Request live review"
+          title="Request Review"
         />
 
         <IntegrationStatus health={health} />
@@ -144,7 +147,7 @@ export function ReviewWorkbench({ job: initialJob }: ReviewWorkbenchProps) {
         <button
           className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-fg text-sm font-medium text-background transition-colors hover:bg-mute disabled:opacity-60"
           disabled={isRunning}
-          onClick={runLiveReview}
+          onClick={requestReview}
           type="button"
         >
           {isRunning ? (
@@ -152,7 +155,7 @@ export function ReviewWorkbench({ job: initialJob }: ReviewWorkbenchProps) {
           ) : (
             <Play aria-hidden="true" className="size-4" />
           )}
-          {isRunning ? "Running Anchor + Ralio" : "Run Live Review"}
+          {isRunning ? "Review in progress" : "Request Review"}
         </button>
 
         {error ? (
@@ -222,14 +225,7 @@ export function ReviewWorkbench({ job: initialJob }: ReviewWorkbenchProps) {
               <ExternalLink aria-hidden="true" className="size-3.5" />
             </a>
           </>
-        ) : (
-          <div className="mt-4 flex min-h-[190px] flex-col items-center justify-center rounded-md border border-dashed border-line-strong p-5 text-center">
-            <TimerReset aria-hidden="true" className="size-5 text-faint" />
-            <p className="mt-3 max-w-[280px] text-[13px] leading-relaxed text-faint">
-              Ralio is not called until live Anchor evidence is reviewed.
-            </p>
-          </div>
-        )}
+        ) : null}
 
         {result || error ? (
           <button
@@ -271,30 +267,6 @@ function PanelHeading({
   );
 }
 
-function JobEditor({
-  job,
-  onChange,
-}: {
-  job: PaygentJob;
-  onChange: (job: PaygentJob) => void;
-}) {
-  return (
-    <label className="grid gap-1.5">
-      <span className="text-[13px] font-medium text-mute">
-        Fulfillment criteria
-      </span>
-      <textarea
-        className={`${inputClass} min-h-[300px] resize-y py-2.5 leading-relaxed`}
-        onChange={(event) =>
-          onChange({ ...job, fulfillmentCriteria: event.target.value })
-        }
-        rows={14}
-        value={job.fulfillmentCriteria}
-      />
-    </label>
-  );
-}
-
 function IntegrationStatus({ health }: { health: IntegrationHealth | null }) {
   const missing = health?.missing ?? [];
 
@@ -303,33 +275,19 @@ function IntegrationStatus({ health }: { health: IntegrationHealth | null }) {
       <div className="grid grid-cols-2 gap-px bg-line">
         <StatusCell
           configured={health?.anchorConfigured}
-          detail={
-            health
-              ? health.anchorConfigured
-                ? "Live key loaded"
-                : "Missing key"
-              : "Checking key"
-          }
           label="Anchor"
         />
         <StatusCell
           configured={health?.ralioConfigured}
-          detail={
-            health
-              ? health.ralioConfigured
-                ? "Binding loaded"
-                : "Missing binding"
-              : "Checking binding"
-          }
           label="Ralio"
         />
       </div>
       <p className="border-t border-line bg-surface px-3.5 py-2.5 text-xs leading-relaxed text-faint">
         {!health
-          ? "Checking live Anchor and Ralio configuration."
+          ? "Checking live Anchor and Ralio connections."
           : missing.length > 0
             ? `Set ${missing.join(", ")} in .env.local before running.`
-            : "Live review will inspect with Anchor, then call Ralio on approval."}
+            : "Anchor verifies the work. Ralio settles only on approval."}
       </p>
     </div>
   );
@@ -337,11 +295,9 @@ function IntegrationStatus({ health }: { health: IntegrationHealth | null }) {
 
 function StatusCell({
   configured,
-  detail,
   label,
 }: {
   configured: boolean | undefined;
-  detail: string;
   label: string;
 }) {
   const dotClass =
@@ -350,6 +306,12 @@ function StatusCell({
       : configured
         ? "bg-ok"
         : "bg-danger";
+  const detail =
+    configured === undefined
+      ? "Checking…"
+      : configured
+        ? "Connected"
+        : "Not connected";
 
   return (
     <div className="bg-surface p-3.5">
@@ -373,10 +335,7 @@ function EvidenceFrame({ evidence }: { evidence: AnchorEvidence }) {
           src={evidence.desktopScreenshot}
         />
         <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 pb-2.5 pt-8">
-          <span className="label-mono text-mute">Anchor desktop</span>
-          <span className="block text-xs font-medium text-fg">
-            Live evidence captured
-          </span>
+          <span className="label-mono text-mute">Desktop capture</span>
         </figcaption>
       </figure>
       <figure className="relative m-0 aspect-[9/16] overflow-hidden rounded-md border border-line bg-surface">
@@ -387,7 +346,7 @@ function EvidenceFrame({ evidence }: { evidence: AnchorEvidence }) {
           src={evidence.mobileScreenshot}
         />
         <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2.5 pb-2 pt-8">
-          <span className="label-mono text-mute">Mobile</span>
+          <span className="label-mono text-mute">Mobile capture</span>
         </figcaption>
       </figure>
     </div>
@@ -405,7 +364,7 @@ function EmptyEvidence({ isRunning }: { isRunning: boolean }) {
       <p className="mt-3 max-w-[300px] text-[13px] leading-relaxed text-faint">
         {isRunning
           ? "Anchor is inspecting the live site and capturing screenshots."
-          : "No evidence exists yet. Click Run Live Review to call Anchor."}
+          : "No evidence yet. Request Review to start live verification."}
       </p>
     </div>
   );
@@ -474,13 +433,13 @@ function DecisionState({
       cardClass: "border-line bg-surface",
       dotClass: "bg-faint",
       label: "Awaiting live review",
-      detail: "No payment instruction exists before Anchor returns evidence.",
+      detail: "Ralio is not called until live Anchor evidence is reviewed.",
     },
     approved: {
       cardClass: "border-ok/40 bg-ok/10",
       dotClass: "bg-ok",
       label: "Approved for payout",
-      detail: "Ralio payment instruction was sent to the configured agent.",
+      detail: "Payment released through Ralio inside its guardrails.",
     },
     revision_required: {
       cardClass: "border-danger/40 bg-danger/10",
@@ -513,9 +472,15 @@ function DecisionState({
 function ScoreGrid({ evidence }: { evidence: AnchorEvidence }) {
   const scores = [
     { label: "Confidence", value: `${Math.round(evidence.confidence * 100)}%` },
-    { label: "Design", value: `${evidence.designScore}/100` },
-    { label: "Missing", value: `${evidence.missingRequirements.length}` },
-    { label: "Broken", value: `${evidence.brokenInteractions.length}` },
+    { label: "Design score", value: `${evidence.designScore}/100` },
+    {
+      label: "Missing requirements",
+      value: `${evidence.missingRequirements.length}`,
+    },
+    {
+      label: "Broken interactions",
+      value: `${evidence.brokenInteractions.length}`,
+    },
   ];
 
   return (

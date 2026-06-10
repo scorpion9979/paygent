@@ -15,21 +15,3 @@ export const paygentDemoJob: PaygentJob = {
   fulfillmentCriteria:
     "Create a polished B2B SaaS marketing website for an AI-era productivity tool. The site must load on the public domain, include a strong hero section, product navigation, pricing link, customer or social-proof section, contact or sales CTA, docs or resources link, clear sign-up path, polished visual design, responsive desktop and mobile layouts, and no placeholder copy. Freelancer action: click Request Review. Do not accept extra URLs or evidence.",
 };
-
-export const integrationFacts = [
-  {
-    label: "Anchor",
-    value: "perform-web-task",
-    detail: "browser inspection, screenshots, logs, recording",
-  },
-  {
-    label: "Paygent",
-    value: "review engine",
-    detail: "criteria parsing, evidence scoring, payout decision",
-  },
-  {
-    label: "Ralio",
-    value: "chat + guardrails",
-    detail: "internal transfer, spend limits, audit trail",
-  },
-];
