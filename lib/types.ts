@@ -18,6 +18,7 @@ export type PaygentJob = {
   amount: number;
   currency: "GBP" | "USD" | "EUR";
   ralioAgentId: string;
+  targetUrl: string;
   sourceAccountLabel: string;
   destinationAccountLabel: string;
   status: JobStatus;

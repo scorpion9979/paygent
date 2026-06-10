@@ -47,6 +47,10 @@ export function parseReviewRequest(payload: unknown): PaygentJob {
     throw new Error("job.fulfillmentCriteria is required");
   }
 
+  if (!job.targetUrl || typeof job.targetUrl !== "string") {
+    throw new Error("job.targetUrl is required");
+  }
+
   return {
     id: job.id,
     title: job.title,
@@ -55,6 +59,7 @@ export function parseReviewRequest(payload: unknown): PaygentJob {
     amount,
     currency: job.currency,
     ralioAgentId: stringOrDefault(job.ralioAgentId, DEFAULT_RALIO_AGENT_ID),
+    targetUrl: job.targetUrl,
     sourceAccountLabel: job.sourceAccountLabel,
     destinationAccountLabel: job.destinationAccountLabel,
     status: "ready_for_review",

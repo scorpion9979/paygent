@@ -279,86 +279,18 @@ function JobEditor({
   onChange: (job: PaygentJob) => void;
 }) {
   return (
-    <div className="grid gap-3.5">
-      <Field label="Title">
-        <input
-          className={inputClass}
-          onChange={(event) => onChange({ ...job, title: event.target.value })}
-          value={job.title}
-        />
-      </Field>
-      <div className="grid grid-cols-[1fr_0.72fr] gap-3">
-        <Field label="Amount">
-          <input
-            className={inputClass}
-            min="1"
-            onChange={(event) =>
-              onChange({ ...job, amount: Number(event.target.value) })
-            }
-            type="number"
-            value={job.amount}
-          />
-        </Field>
-        <Field label="Currency">
-          <select
-            className={inputClass}
-            onChange={(event) =>
-              onChange({
-                ...job,
-                currency: event.target.value as PaygentJob["currency"],
-              })
-            }
-            value={job.currency}
-          >
-            <option value="GBP">GBP</option>
-            <option value="USD">USD</option>
-            <option value="EUR">EUR</option>
-          </select>
-        </Field>
-      </div>
-      <Field label="Ralio source account">
-        <input
-          className={`${inputClass} font-mono text-[13px]`}
-          onChange={(event) =>
-            onChange({ ...job, sourceAccountLabel: event.target.value })
-          }
-          value={job.sourceAccountLabel}
-        />
-      </Field>
-      <Field label="Ralio destination account">
-        <input
-          className={`${inputClass} font-mono text-[13px]`}
-          onChange={(event) =>
-            onChange({ ...job, destinationAccountLabel: event.target.value })
-          }
-          value={job.destinationAccountLabel}
-        />
-      </Field>
-      <Field label="Fulfillment criteria">
-        <textarea
-          className={`${inputClass} min-h-[210px] resize-y py-2.5 leading-relaxed`}
-          onChange={(event) =>
-            onChange({ ...job, fulfillmentCriteria: event.target.value })
-          }
-          rows={11}
-          value={job.fulfillmentCriteria}
-        />
-      </Field>
-    </div>
-  );
-}
-
-function Field({
-  children,
-  label,
-}: {
-  children: React.ReactNode;
-  label: string;
-}) {
-  return (
     <label className="grid gap-1.5">
-      <span className="text-[13px] font-medium text-mute">{label}</span>
-      {children}
+      <span className="text-[13px] font-medium text-mute">
+        Fulfillment criteria
+      </span>
+      <textarea
+        className={`${inputClass} min-h-[300px] resize-y py-2.5 leading-relaxed`}
+        onChange={(event) =>
+          onChange({ ...job, fulfillmentCriteria: event.target.value })
+        }
+        rows={14}
+        value={job.fulfillmentCriteria}
+      />
     </label>
   );
 }

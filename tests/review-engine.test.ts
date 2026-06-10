@@ -36,17 +36,20 @@ const passingEvidence: AnchorEvidence = {
 };
 
 describe("Paygent review engine", () => {
-  it("extracts the review target from the buyer-authored fulfillment criteria", () => {
-    expect(extractReviewTarget(baseJob.fulfillmentCriteria)).toBe(
-      "https://linear.app",
-    );
+  it("extracts a review target when criteria embed a URL", () => {
+    expect(
+      extractReviewTarget(
+        "Approve only if the work at https://linear.app satisfies this job.",
+      ),
+    ).toBe("https://linear.app");
   });
 
-  it("builds an Anchor review run without requiring freelancer-submitted delivery data", () => {
+  it("builds an Anchor review run from the locked job target", () => {
     const run = createReviewRun(baseJob);
 
     expect(run.targetUrl).toBe("https://linear.app");
     expect(run.startedBy).toBe("freelancer_request_review");
+    expect(run.prompt).toContain("Review target URL: https://linear.app");
     expect(run.prompt).toContain(baseJob.fulfillmentCriteria);
     expect(run.prompt).toContain("Do not use any freelancer-submitted URL");
   });

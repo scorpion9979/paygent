@@ -16,10 +16,11 @@ describe("review request parsing", () => {
         freelancer: "Freelancer",
         amount: 1,
         currency: "GBP",
+        targetUrl: "https://linear.app",
         sourceAccountLabel: "/v0/bank/accounts/ralio-49a110af-001",
         destinationAccountLabel: "/v0/bank/accounts/ralio-49a110af-002",
         fulfillmentCriteria:
-          "Pay £1 from /v0/bank/accounts/ralio-49a110af-001 to /v0/bank/accounts/ralio-49a110af-002 only if https://linear.app has pricing, docs, a sign-up path, responsive layouts, and no placeholder copy.",
+          "Pay only if the site has pricing, docs, a sign-up path, responsive layouts, and no placeholder copy.",
       },
     });
 
@@ -27,10 +28,10 @@ describe("review request parsing", () => {
       id: "job_live_001",
       amount: 1,
       currency: "GBP",
+      targetUrl: "https://linear.app",
       sourceAccountLabel: "/v0/bank/accounts/ralio-49a110af-001",
       destinationAccountLabel: "/v0/bank/accounts/ralio-49a110af-002",
       status: "ready_for_review",
     });
-    expect(job.fulfillmentCriteria).toContain("https://linear.app");
   });
 });

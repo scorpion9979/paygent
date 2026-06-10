@@ -18,7 +18,7 @@ export function extractReviewTarget(criteria: string): string {
 }
 
 export function createReviewRun(job: PaygentJob): AnchorReviewRun {
-  const targetUrl = extractReviewTarget(job.fulfillmentCriteria);
+  const targetUrl = job.targetUrl || extractReviewTarget(job.fulfillmentCriteria);
 
   return {
     jobId: job.id,
@@ -30,6 +30,7 @@ export function createReviewRun(job: PaygentJob): AnchorReviewRun {
       "Do not use any freelancer-submitted URL, attachment, or extra evidence.",
       "Return structured evidence covering page load, domain match, required sections, broken interactions, placeholder copy, responsive design, visual polish, screenshots, and confidence.",
       "",
+      `Review target URL: ${targetUrl}`,
       `Fulfillment criteria:\n${job.fulfillmentCriteria}`,
     ].join("\n"),
   };
