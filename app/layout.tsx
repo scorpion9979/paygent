@@ -5,13 +5,13 @@ import { GeistSans } from "geist/font/sans";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Paygent — Agentic Escrow",
+  title: "Paygent",
   description:
-    "Agentic freelance escrow with browser verification and guarded Ralio payouts.",
+    "Escrow that releases itself. Paygent verifies completed work against the contract's success criteria and releases funds the moment they pass.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({

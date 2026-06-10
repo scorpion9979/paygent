@@ -1,0 +1,1092 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  Banknote,
+  Check,
+  FileText,
+  Inbox,
+  Loader2,
+  Paperclip,
+  RotateCcw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+
+type Role = "client" | "freelancer";
+
+type Stage =
+  | "not_funded"
+  | "funded"
+  | "hired"
+  | "reviewing_1"
+  | "rejected"
+  | "resubmitting"
+  | "reviewing_2"
+  | "paid";
+
+type Tab = "overview" | "activity" | "files" | "decisions";
+
+type CriterionState = "pending" | "evaluating" | "passed" | "failed";
+
+type ActivityEntry = { id: number; time: string; text: string };
+
+type DecisionEntry = {
+  id: number;
+  time: string;
+  verdict: "Revision requested" | "Approved";
+  summary: string;
+  criteriaMet: string;
+};
+
+const CONTRACT = {
+  title: "Design a lead magnet for Demi",
+  client: "Demi",
+  freelancer: "Maya Chen",
+  freelancerRole: "Product designer",
+  amount: "$2,400",
+  paymentModel: "Fixed price",
+  brandReference: "withdemi.com",
+  brief:
+    "Maya Chen will design a downloadable lead magnet for Demi — a founder-facing asset that captures emails on withdemi.com. The final design must reuse Demi's existing UI system. Escrow releases automatically once Paygent verifies the success criteria.",
+};
+
+const CRITERIA = [
+  "Lead magnet concept and final asset",
+  "Matches the existing Demi UI",
+  "Clear founder pain and offer",
+  "Email capture CTA is production-ready",
+];
+
+const REVIEW_CHECKS = [
+  "Locating the lead magnet asset",
+  "Checking fit against the existing Demi UI",
+  "Assessing founder pain and offer clarity",
+  "Validating the email capture CTA",
+];
+
+const FAILURE_REASON = "No lead magnet found in the submission.";
+
+const REVIEW_MS = 5200;
+const CHECK_STEP_MS = 1150;
+
+function timeNow() {
+  return new Date().toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export function EscrowWorkspace() {
+  const [role, setRole] = useState<Role>("client");
+  const [stage, setStage] = useState<Stage>("not_funded");
+  const [tab, setTab] = useState<Tab>("overview");
+  const [checkIndex, setCheckIndex] = useState(0);
+  const [completionNote, setCompletionNote] = useState("");
+  const [revisionNote, setRevisionNote] = useState("");
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [decisions, setDecisions] = useState<DecisionEntry[]>([]);
+  const [files, setFiles] = useState<string[]>([]);
+
+  function log(text: string) {
+    setActivity((entries) => [
+      { id: Date.now() + entries.length, time: timeNow(), text },
+      ...entries,
+    ]);
+  }
+
+  useEffect(() => {
+    if (stage !== "reviewing_1" && stage !== "reviewing_2") {
+      return;
+    }
+
+    const ticker = setInterval(
+      () => setCheckIndex((index) => Math.min(index + 1, REVIEW_CHECKS.length)),
+      CHECK_STEP_MS,
+    );
+    const settle = setTimeout(() => {
+      if (stage === "reviewing_1") {
+        setDecisions((entries) => [
+          {
+            id: Date.now(),
+            time: timeNow(),
+            verdict: "Revision requested",
+            summary: FAILURE_REASON,
+            criteriaMet: "3/4 criteria met",
+          },
+          ...entries,
+        ]);
+        setActivity((entries) => [
+          {
+            id: Date.now() + entries.length,
+            time: timeNow(),
+            text: "Paygent requested a revision — no lead magnet found",
+          },
+          ...entries,
+        ]);
+        setStage("rejected");
+      } else {
+        setDecisions((entries) => [
+          {
+            id: Date.now(),
+            time: timeNow(),
+            verdict: "Approved",
+            summary: `All success criteria met. ${CONTRACT.amount} released to ${CONTRACT.freelancer}.`,
+            criteriaMet: "4/4 criteria met",
+          },
+          ...entries,
+        ]);
+        setActivity((entries) => [
+          {
+            id: Date.now() + entries.length + 1,
+            time: timeNow(),
+            text: `${CONTRACT.amount} released to ${CONTRACT.freelancer} via Ralio`,
+          },
+          {
+            id: Date.now() + entries.length,
+            time: timeNow(),
+            text: "Paygent approved the work — all success criteria met",
+          },
+          ...entries,
+        ]);
+        setStage("paid");
+      }
+    }, REVIEW_MS);
+
+    return () => {
+      clearInterval(ticker);
+      clearTimeout(settle);
+    };
+  }, [stage]);
+
+  function fundEscrow() {
+    log(`${CONTRACT.client} funded escrow · ${CONTRACT.amount}`);
+    setStage("funded");
+  }
+
+  function hireMaya() {
+    log(`${CONTRACT.freelancer} was hired`);
+    setStage("hired");
+  }
+
+  function submitWork() {
+    log(
+      `${CONTRACT.freelancer} submitted work for review${
+        completionNote.trim() ? ` — “${completionNote.trim()}”` : ""
+      }`,
+    );
+    setCheckIndex(0);
+    setStage("reviewing_1");
+  }
+
+  function openResubmission() {
+    setStage("resubmitting");
+  }
+
+  function resubmitWork() {
+    setFiles((current) => [...current, "Lead magnet — final asset"]);
+    log(
+      `${CONTRACT.freelancer} submitted a revision${
+        revisionNote.trim() ? ` — “${revisionNote.trim()}”` : ""
+      }`,
+    );
+    setCheckIndex(0);
+    setStage("reviewing_2");
+  }
+
+  function reset() {
+    setRole("client");
+    setStage("not_funded");
+    setTab("overview");
+    setCheckIndex(0);
+    setCompletionNote("");
+    setRevisionNote("");
+    setActivity([]);
+    setDecisions([]);
+    setFiles([]);
+  }
+
+  function criterionState(index: number): CriterionState {
+    if (stage === "reviewing_1") {
+      if (index < checkIndex) {
+        return index === 0 ? "failed" : "passed";
+      }
+      return index === checkIndex ? "evaluating" : "pending";
+    }
+    if (stage === "rejected" || stage === "resubmitting") {
+      return index === 0 ? "failed" : "passed";
+    }
+    if (stage === "reviewing_2") {
+      return index === 0 ? "evaluating" : "passed";
+    }
+    if (stage === "paid") {
+      return "passed";
+    }
+    return "pending";
+  }
+
+  const criteriaStates = CRITERIA.map((_, index) => criterionState(index));
+  const metCount = criteriaStates.filter((state) => state === "passed").length;
+  const isReviewing = stage === "reviewing_1" || stage === "reviewing_2";
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden">
+      <TopNav onReset={reset} onRoleChange={setRole} role={role} />
+
+      <div className="flex min-h-0 flex-1">
+        <Sidebar />
+
+        <main className="flex min-w-0 flex-1 flex-col bg-panel">
+          <RecordHeader activeTab={tab} onTabChange={setTab} stage={stage} />
+          <ProgressRow stage={stage} />
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            {tab === "overview" ? (
+              role === "client" ? (
+                <ClientOverview
+                  isReviewing={isReviewing}
+                  checkIndex={checkIndex}
+                  onFund={fundEscrow}
+                  onHire={hireMaya}
+                  stage={stage}
+                />
+              ) : (
+                <FreelancerOverview
+                  checkIndex={checkIndex}
+                  completionNote={completionNote}
+                  isReviewing={isReviewing}
+                  onCompletionNoteChange={setCompletionNote}
+                  onOpenResubmission={openResubmission}
+                  onResubmit={resubmitWork}
+                  onRevisionNoteChange={setRevisionNote}
+                  onSubmit={submitWork}
+                  revisionNote={revisionNote}
+                  stage={stage}
+                />
+              )
+            ) : tab === "activity" ? (
+              <ActivityFeed entries={activity} />
+            ) : tab === "files" ? (
+              <FilesList files={files} />
+            ) : (
+              <DecisionLog entries={decisions} />
+            )}
+          </div>
+        </main>
+
+        <Inspector
+          criteriaStates={criteriaStates}
+          metCount={metCount}
+          stage={stage}
+        />
+      </div>
+    </div>
+  );
+}
+
+function TopNav({
+  onReset,
+  onRoleChange,
+  role,
+}: {
+  onReset: () => void;
+  onRoleChange: (role: Role) => void;
+  role: Role;
+}) {
+  return (
+    <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel px-4">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className="flex size-6 items-center justify-center rounded-md bg-accent text-[11px] font-semibold text-white"
+        >
+          P
+        </span>
+        <span className="font-medium tracking-tight">Paygent</span>
+        <span aria-hidden="true" className="text-faint">
+          /
+        </span>
+        <span className="truncate text-mute">Contracts</span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <div
+          aria-label="View as"
+          className="flex rounded-md border border-line bg-canvas p-0.5"
+          role="group"
+        >
+          {(["client", "freelancer"] as const).map((option) => (
+            <button
+              aria-pressed={role === option}
+              className={`h-6 rounded px-2.5 text-xs font-medium capitalize transition-colors ${
+                role === option
+                  ? "bg-panel text-ink shadow-sm ring-1 ring-line"
+                  : "text-mute hover:text-ink"
+              }`}
+              key={option}
+              onClick={() => onRoleChange(option)}
+              type="button"
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+        <button
+          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-faint transition-colors hover:bg-hover hover:text-mute"
+          onClick={onReset}
+          type="button"
+        >
+          <RotateCcw aria-hidden="true" className="size-3" />
+          Reset
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function Sidebar() {
+  const navItems = [
+    { icon: Inbox, label: "Inbox", active: false },
+    { icon: FileText, label: "Contracts", active: true },
+    { icon: Banknote, label: "Payouts", active: false },
+    { icon: ShieldCheck, label: "Disputes", active: false },
+  ];
+
+  return (
+    <aside className="hidden w-56 shrink-0 flex-col border-r border-line bg-canvas lg:flex">
+      <nav className="px-2 pt-3">
+        {navItems.map((item) => (
+          <button
+            className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] transition-colors ${
+              item.active
+                ? "bg-hover font-medium text-ink"
+                : "text-mute hover:bg-hover hover:text-ink"
+            }`}
+            key={item.label}
+            type="button"
+          >
+            <item.icon aria-hidden="true" className="size-3.5 text-faint" />
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="mt-5 px-4 text-[11px] font-medium uppercase tracking-wide text-faint">
+        Contracts
+      </div>
+      <div className="mt-1.5 px-2">
+        <button
+          className="w-full rounded-md bg-hover px-2 py-1.5 text-left ring-1 ring-line"
+          type="button"
+        >
+          <span className="block truncate text-[13px] font-medium text-ink">
+            {CONTRACT.title}
+          </span>
+          <span className="mt-0.5 block text-xs text-faint">
+            {CONTRACT.freelancer} · {CONTRACT.amount}
+          </span>
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+function RecordHeader({
+  activeTab,
+  onTabChange,
+  stage,
+}: {
+  activeTab: Tab;
+  onTabChange: (tab: Tab) => void;
+  stage: Stage;
+}) {
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "activity", label: "Activity" },
+    { id: "files", label: "Files" },
+    { id: "decisions", label: "Decision log" },
+  ];
+
+  return (
+    <div className="shrink-0 border-b border-line px-6 pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="truncate text-[15px] font-semibold tracking-tight">
+          {CONTRACT.title}
+        </h1>
+        <StageBadge stage={stage} />
+      </div>
+      <div className="mt-3 flex gap-4" role="tablist">
+        {tabs.map((tabItem) => (
+          <button
+            aria-selected={activeTab === tabItem.id}
+            className={`-mb-px border-b-2 pb-2 text-[13px] transition-colors ${
+              activeTab === tabItem.id
+                ? "border-ink font-medium text-ink"
+                : "border-transparent text-mute hover:text-ink"
+            }`}
+            key={tabItem.id}
+            onClick={() => onTabChange(tabItem.id)}
+            role="tab"
+            type="button"
+          >
+            {tabItem.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StageBadge({ stage }: { stage: Stage }) {
+  const badge = {
+    not_funded: { label: "Not funded", className: "bg-canvas text-mute ring-line" },
+    funded: {
+      label: "Escrow funded",
+      className: "bg-accent-soft text-accent ring-accent-line",
+    },
+    hired: {
+      label: "Awaiting submission",
+      className: "bg-accent-soft text-accent ring-accent-line",
+    },
+    reviewing_1: {
+      label: "In review",
+      className: "bg-warn-soft text-warn ring-line",
+    },
+    reviewing_2: {
+      label: "In review",
+      className: "bg-warn-soft text-warn ring-line",
+    },
+    rejected: {
+      label: "Revision requested",
+      className: "bg-danger-soft text-danger ring-danger-line",
+    },
+    resubmitting: {
+      label: "Revision requested",
+      className: "bg-danger-soft text-danger ring-danger-line",
+    },
+    paid: { label: "Paid", className: "bg-ok-soft text-ok ring-ok-line" },
+  }[stage];
+
+  return (
+    <span
+      className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ring-1 ${badge.className}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`size-1.5 rounded-full bg-current ${
+          stage === "reviewing_1" || stage === "reviewing_2"
+            ? "animate-dot-pulse"
+            : ""
+        }`}
+      />
+      {badge.label}
+    </span>
+  );
+}
+
+function ProgressRow({ stage }: { stage: Stage }) {
+  const reached = {
+    not_funded: 0,
+    funded: 1,
+    hired: 2,
+    reviewing_1: 3,
+    rejected: 3,
+    resubmitting: 3,
+    reviewing_2: 3,
+    paid: 5,
+  }[stage];
+
+  const steps = ["Fund", "Hire", "Submit", "Verify", "Paid"];
+
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line px-6">
+      {steps.map((step, index) => {
+        const done = index < reached;
+        const failed =
+          step === "Verify" && (stage === "rejected" || stage === "resubmitting");
+        const active = !done && !failed && index === reached;
+
+        return (
+          <div className="flex items-center gap-1" key={step}>
+            {index > 0 ? (
+              <span aria-hidden="true" className="mx-1 h-px w-5 bg-line-strong" />
+            ) : null}
+            <span
+              className={`flex items-center gap-1.5 text-xs font-medium ${
+                failed
+                  ? "text-danger"
+                  : done
+                    ? "text-accent"
+                    : active
+                      ? "text-ink"
+                      : "text-faint"
+              }`}
+            >
+              {failed ? (
+                <X aria-hidden="true" className="size-3" />
+              ) : done ? (
+                <Check aria-hidden="true" className="size-3" />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className={`size-1.5 rounded-full ${
+                    active ? "bg-ink" : "bg-line-strong"
+                  }`}
+                />
+              )}
+              {step}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ClientOverview({
+  checkIndex,
+  isReviewing,
+  onFund,
+  onHire,
+  stage,
+}: {
+  checkIndex: number;
+  isReviewing: boolean;
+  onFund: () => void;
+  onHire: () => void;
+  stage: Stage;
+}) {
+  return (
+    <div className="max-w-2xl">
+      {stage === "not_funded" ? (
+        <ActionCard
+          action="Fund escrow"
+          detail={`Hold ${CONTRACT.amount} with Paygent. Funds only release when the work passes every success criterion.`}
+          onAction={onFund}
+          title="Escrow is not funded"
+        />
+      ) : stage === "funded" ? (
+        <ActionCard
+          action="Hire Maya"
+          detail={`${CONTRACT.freelancer} · ${CONTRACT.freelancerRole}. Hiring notifies her that escrow is funded and work can begin.`}
+          onAction={onHire}
+          title="Escrow funded — ready to hire"
+        />
+      ) : stage === "hired" ? (
+        <StatusCard
+          detail="You'll be notified when she submits. Paygent reviews every submission against the success criteria before any funds move."
+          title={`Waiting for ${CONTRACT.freelancer} to submit work`}
+        />
+      ) : isReviewing ? (
+        <ReviewProgress checkIndex={checkIndex} />
+      ) : stage === "rejected" || stage === "resubmitting" ? (
+        <StatusCard
+          detail={`${FAILURE_REASON} Escrow stays held until a revision passes review. No action is needed from you.`}
+          title="Paygent requested a revision"
+          tone="danger"
+        />
+      ) : (
+        <StatusCard
+          detail={`${CONTRACT.amount} released to ${CONTRACT.freelancer}. Escrow balance is $0. The full review trail is in the decision log.`}
+          title="Contract complete"
+          tone="ok"
+        />
+      )}
+
+      <DetailsGrid stage={stage} />
+
+      <h3 className="mb-1.5 mt-6 text-[13px] font-medium">Brief</h3>
+      <p className="leading-relaxed text-mute">{CONTRACT.brief}</p>
+    </div>
+  );
+}
+
+function FreelancerOverview({
+  checkIndex,
+  completionNote,
+  isReviewing,
+  onCompletionNoteChange,
+  onOpenResubmission,
+  onResubmit,
+  onRevisionNoteChange,
+  onSubmit,
+  revisionNote,
+  stage,
+}: {
+  checkIndex: number;
+  completionNote: string;
+  isReviewing: boolean;
+  onCompletionNoteChange: (value: string) => void;
+  onOpenResubmission: () => void;
+  onResubmit: () => void;
+  onRevisionNoteChange: (value: string) => void;
+  onSubmit: () => void;
+  revisionNote: string;
+  stage: Stage;
+}) {
+  if (stage === "not_funded" || stage === "funded") {
+    return (
+      <div className="max-w-2xl">
+        <StatusCard
+          detail={`${CONTRACT.client} is setting up escrow for this contract. You'll be able to submit work once you're hired.`}
+          title="You haven't been hired yet"
+        />
+        <DetailsGrid stage={stage} />
+      </div>
+    );
+  }
+
+  if (stage === "hired") {
+    return (
+      <div className="max-w-2xl">
+        <h2 className="text-[15px] font-semibold tracking-tight">
+          Submit completed work
+        </h2>
+        <p className="mt-1 text-mute">
+          Paygent reviews your submission against the success criteria on the
+          right. {CONTRACT.amount} releases automatically when everything passes.
+        </p>
+        <label className="mt-4 block">
+          <span className="mb-1.5 block text-[13px] font-medium">
+            Completion note
+          </span>
+          <textarea
+            className="min-h-[120px] w-full resize-y rounded-md border border-line-strong bg-panel px-3 py-2 text-[13px] leading-relaxed transition-colors placeholder:text-faint hover:border-faint focus:border-accent focus:ring-2 focus:ring-accent/15"
+            onChange={(event) => onCompletionNoteChange(event.target.value)}
+            value={completionNote}
+          />
+        </label>
+        <button
+          className="mt-3 inline-flex h-8 items-center rounded-md bg-accent px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-accent-hover"
+          onClick={onSubmit}
+          type="button"
+        >
+          Submit work
+        </button>
+      </div>
+    );
+  }
+
+  if (isReviewing) {
+    return (
+      <div className="max-w-2xl">
+        <ReviewProgress checkIndex={checkIndex} />
+        <DetailsGrid stage={stage} />
+      </div>
+    );
+  }
+
+  if (stage === "rejected") {
+    return (
+      <div className="max-w-2xl">
+        <StatusCard
+          detail={`${FAILURE_REASON} Attach the final lead magnet asset and resubmit — the remaining criteria already look good.`}
+          title="Revision needed"
+          tone="danger"
+        />
+        <button
+          className="mt-4 inline-flex h-8 items-center rounded-md bg-accent px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-accent-hover"
+          onClick={onOpenResubmission}
+          type="button"
+        >
+          Resubmit work
+        </button>
+      </div>
+    );
+  }
+
+  if (stage === "resubmitting") {
+    return (
+      <div className="max-w-2xl">
+        <h2 className="text-[15px] font-semibold tracking-tight">
+          Submit a revision
+        </h2>
+        <p className="mt-1 text-mute">
+          Address the review note, then resubmit. Paygent re-checks every
+          criterion.
+        </p>
+        <label className="mt-4 block">
+          <span className="mb-1.5 block text-[13px] font-medium">
+            Revision note
+          </span>
+          <textarea
+            className="min-h-[120px] w-full resize-y rounded-md border border-line-strong bg-panel px-3 py-2 text-[13px] leading-relaxed transition-colors placeholder:text-faint hover:border-faint focus:border-accent focus:ring-2 focus:ring-accent/15"
+            onChange={(event) => onRevisionNoteChange(event.target.value)}
+            value={revisionNote}
+          />
+        </label>
+        <button
+          className="mt-3 inline-flex h-8 items-center rounded-md bg-accent px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-accent-hover"
+          onClick={onResubmit}
+          type="button"
+        >
+          Resubmit
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-2xl">
+      <StatusCard
+        detail={`Released by Paygent after every success criterion passed. The payment settled via Ralio.`}
+        title={`${CONTRACT.amount} landed in your account`}
+        tone="ok"
+      />
+      <DetailsGrid stage={stage} />
+    </div>
+  );
+}
+
+function ActionCard({
+  action,
+  detail,
+  onAction,
+  title,
+}: {
+  action: string;
+  detail: string;
+  onAction: () => void;
+  title: string;
+}) {
+  return (
+    <div className="rounded-lg border border-line bg-panel p-4">
+      <h2 className="text-[13px] font-semibold">{title}</h2>
+      <p className="mt-1 leading-relaxed text-mute">{detail}</p>
+      <button
+        className="mt-3 inline-flex h-8 items-center rounded-md bg-accent px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-accent-hover"
+        onClick={onAction}
+        type="button"
+      >
+        {action}
+      </button>
+    </div>
+  );
+}
+
+function StatusCard({
+  detail,
+  title,
+  tone,
+}: {
+  detail: string;
+  title: string;
+  tone?: "ok" | "danger";
+}) {
+  const toneClass =
+    tone === "ok"
+      ? "border-ok-line bg-ok-soft"
+      : tone === "danger"
+        ? "border-danger-line bg-danger-soft"
+        : "border-line bg-canvas";
+
+  return (
+    <div className={`rounded-lg border p-4 ${toneClass}`}>
+      <h2 className="text-[13px] font-semibold">{title}</h2>
+      <p className="mt-1 leading-relaxed text-mute">{detail}</p>
+    </div>
+  );
+}
+
+function ReviewProgress({ checkIndex }: { checkIndex: number }) {
+  return (
+    <div className="rounded-lg border border-line bg-canvas p-4">
+      <h2 className="flex items-center gap-2 text-[13px] font-semibold">
+        <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-accent" />
+        Paygent is reviewing the submission
+      </h2>
+      <ul className="mt-3 space-y-1.5">
+        {REVIEW_CHECKS.map((check, index) => (
+          <li className="flex items-center gap-2 text-[13px]" key={check}>
+            {index < checkIndex ? (
+              <Check aria-hidden="true" className="size-3.5 text-ok" />
+            ) : index === checkIndex ? (
+              <Loader2
+                aria-hidden="true"
+                className="size-3.5 animate-spin text-faint"
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="mx-[3px] size-2 rounded-full border border-line-strong"
+              />
+            )}
+            <span className={index <= checkIndex ? "text-ink" : "text-faint"}>
+              {check}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function DetailsGrid({ stage }: { stage: Stage }) {
+  const escrow =
+    stage === "not_funded"
+      ? "Not funded"
+      : stage === "paid"
+        ? "Released"
+        : "Held by Paygent";
+  const details = [
+    { label: "Client", value: CONTRACT.client },
+    { label: "Freelancer", value: CONTRACT.freelancer },
+    { label: "Amount", value: CONTRACT.amount },
+    { label: "Payment model", value: CONTRACT.paymentModel },
+    { label: "Brand reference", value: CONTRACT.brandReference },
+    { label: "Escrow", value: escrow },
+  ];
+
+  return (
+    <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+      {details.map((detail) => (
+        <div key={detail.label}>
+          <dt className="text-xs text-faint">{detail.label}</dt>
+          <dd className="mt-0.5 text-[13px] font-medium">{detail.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function ActivityFeed({ entries }: { entries: ActivityEntry[] }) {
+  if (entries.length === 0) {
+    return <p className="text-mute">No activity yet.</p>;
+  }
+
+  return (
+    <ul className="max-w-2xl">
+      {entries.map((entry) => (
+        <li
+          className="flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0"
+          key={entry.id}
+        >
+          <span className="w-16 shrink-0 text-xs text-faint">{entry.time}</span>
+          <span className="text-[13px]">{entry.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FilesList({ files }: { files: string[] }) {
+  if (files.length === 0) {
+    return <p className="text-mute">No files yet.</p>;
+  }
+
+  return (
+    <ul className="max-w-2xl">
+      {files.map((file) => (
+        <li
+          className="flex items-center gap-2.5 border-b border-line py-2.5 last:border-b-0"
+          key={file}
+        >
+          <Paperclip aria-hidden="true" className="size-3.5 text-faint" />
+          <span className="text-[13px] font-medium">{file}</span>
+          <span className="text-xs text-faint">
+            Attached by {CONTRACT.freelancer}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function DecisionLog({ entries }: { entries: DecisionEntry[] }) {
+  if (entries.length === 0) {
+    return <p className="text-mute">Paygent hasn&apos;t reviewed this contract yet.</p>;
+  }
+
+  return (
+    <ul className="max-w-2xl space-y-3">
+      {entries.map((entry) => (
+        <li className="rounded-lg border border-line bg-panel p-3.5" key={entry.id}>
+          <div className="flex items-center justify-between gap-3">
+            <span
+              className={`text-[13px] font-semibold ${
+                entry.verdict === "Approved" ? "text-ok" : "text-danger"
+              }`}
+            >
+              {entry.verdict}
+            </span>
+            <span className="text-xs text-faint">
+              {entry.criteriaMet} · {entry.time}
+            </span>
+          </div>
+          <p className="mt-1 text-[13px] text-mute">{entry.summary}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Inspector({
+  criteriaStates,
+  metCount,
+  stage,
+}: {
+  criteriaStates: CriterionState[];
+  metCount: number;
+  stage: Stage;
+}) {
+  const status = {
+    not_funded: {
+      dot: "bg-line-strong",
+      label: "Monitoring contract",
+      sub: "Verification runs when work is submitted.",
+    },
+    funded: {
+      dot: "bg-line-strong",
+      label: "Monitoring contract",
+      sub: "Verification runs when work is submitted.",
+    },
+    hired: {
+      dot: "bg-accent",
+      label: "Waiting for submission",
+      sub: "Every criterion is checked before funds move.",
+    },
+    reviewing_1: {
+      dot: "bg-warn animate-dot-pulse",
+      label: "Reviewing submission…",
+      sub: "Checking fit against the existing Demi UI.",
+    },
+    reviewing_2: {
+      dot: "bg-warn animate-dot-pulse",
+      label: "Reviewing revision…",
+      sub: "Re-checking every success criterion.",
+    },
+    rejected: {
+      dot: "bg-danger",
+      label: "Lead magnet missing.",
+      sub: "Revision requested · escrow held.",
+    },
+    resubmitting: {
+      dot: "bg-danger",
+      label: "Lead magnet missing.",
+      sub: "Revision requested · escrow held.",
+    },
+    paid: {
+      dot: "bg-ok",
+      label: "Approved — funds released",
+      sub: "All success criteria met.",
+    },
+  }[stage];
+
+  const escrowBalance =
+    stage === "not_funded"
+      ? "$0"
+      : stage === "paid"
+        ? "$0"
+        : CONTRACT.amount;
+  const escrowNote =
+    stage === "not_funded" ? "Not funded" : stage === "paid" ? "Released" : "Held";
+  const payout = stage === "paid" ? CONTRACT.amount : "$0";
+
+  return (
+    <aside className="hidden w-72 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel xl:flex">
+      <section className="border-b border-line p-4">
+        <h3 className="text-xs font-medium uppercase tracking-wide text-faint">
+          Paygent
+        </h3>
+        <p className="mt-2 flex items-center gap-2 text-[13px] font-medium">
+          <span aria-hidden="true" className={`size-1.5 rounded-full ${status.dot}`} />
+          {status.label}
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-mute">{status.sub}</p>
+      </section>
+
+      <section className="border-b border-line p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-medium uppercase tracking-wide text-faint">
+            Success criteria
+          </h3>
+          <span className="text-xs font-medium text-mute">{metCount}/4 met</span>
+        </div>
+        <ul className="mt-2.5 space-y-2">
+          {CRITERIA.map((criterion, index) => {
+            const state = criteriaStates[index];
+
+            return (
+              <li className="flex items-start gap-2 text-[13px]" key={criterion}>
+                {state === "passed" ? (
+                  <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-ok" />
+                ) : state === "failed" ? (
+                  <X aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-danger" />
+                ) : state === "evaluating" ? (
+                  <Loader2
+                    aria-hidden="true"
+                    className="mt-0.5 size-3.5 shrink-0 animate-spin text-faint"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="mx-[3px] mt-1 size-2 shrink-0 rounded-full border border-line-strong"
+                  />
+                )}
+                <span
+                  className={
+                    state === "failed"
+                      ? "text-danger"
+                      : state === "pending"
+                        ? "text-mute"
+                        : "text-ink"
+                  }
+                >
+                  {criterion}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section className="border-b border-line p-4">
+        <h3 className="text-xs font-medium uppercase tracking-wide text-faint">
+          Freelancer
+        </h3>
+        <div className="mt-2.5 flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="flex size-7 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent ring-1 ring-accent-line"
+          >
+            MC
+          </span>
+          <div>
+            <p className="text-[13px] font-medium">{CONTRACT.freelancer}</p>
+            <p className="text-xs text-faint">{CONTRACT.freelancerRole}</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="p-4">
+        <h3 className="text-xs font-medium uppercase tracking-wide text-faint">
+          Payout
+        </h3>
+        <dl className="mt-2.5 space-y-2">
+          <div className="flex items-baseline justify-between">
+            <dt className="text-[13px] text-mute">Escrow balance</dt>
+            <dd className="text-[13px] font-medium">
+              {escrowBalance}
+              <span className="ml-1.5 text-xs font-normal text-faint">
+                {escrowNote}
+              </span>
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <dt className="text-[13px] text-mute">Paid to {CONTRACT.freelancer}</dt>
+            <dd
+              className={`text-[13px] font-medium ${
+                stage === "paid" ? "text-ok" : ""
+              }`}
+            >
+              {payout}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-3 text-xs text-faint">
+          {CONTRACT.paymentModel} · settled via Ralio
+        </p>
+      </section>
+    </aside>
+  );
+}
